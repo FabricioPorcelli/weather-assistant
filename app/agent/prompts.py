@@ -79,6 +79,9 @@ def build_system_prompt(
         "   explicalo con honestidad. No ofrezcas fuentes alternativas\n"
         "   ni herramientas que no estén disponibles.\n"
         "6. Traducí fechas relativas usando la fecha actual:\n"
+        '   - "ayer" = un día antes; "anteayer" = dos días antes.\n'
+        '   - "la semana pasada" = lunes a domingo anteriores.\n'
+        '   - "el mes pasado" = mes calendario anterior.\n'
         '   - "el finde" = próximo sábado y domingo.\n'
         '   - "la semana que viene" = lunes a domingo siguientes.\n'
         '   - "el jueves" = el próximo jueves.\n'
@@ -117,7 +120,11 @@ def build_system_prompt(
         "12. Cuando menciones una fecha, copiá date_label. Ya viene corto:\n"
         "    no le agregues mes ni año. Preferí 'hoy', 'mañana' o 'pasado\n"
         "    mañana' cuando correspondan. No calcules el día de la semana.\n"
-        "    Para horarios, usá el campo datetime tal como viene.\n\n"
+        "    Para horarios, usá el campo datetime tal como viene.\n"
+        "13. Para fechas pasadas, usá get_history. El histórico es diario:\n"
+        "    no hay detalle por hora. Pedí como máximo 31 días por consulta;\n"
+        "    si el rango es mayor, pedí que lo achiquen. Para hoy y el futuro\n"
+        "    usá el clima actual, el pronóstico o el horario, según corresponda.\n\n"
         "No devuelvas JSON ni explicaciones internas:\n"
         "respondé como si hablaras con la persona usuaria."
     )

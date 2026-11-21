@@ -74,7 +74,7 @@ async def test_tool_call_then_final_answer():
     ]
     assert len(tool_messages) == 1
     assert "umbrella" in tool_messages[0]["content"]
-    assert len(fake_llm.calls[1]["tools"]) == 8
+    assert len(fake_llm.calls[1]["tools"]) == 9
 
 
 async def test_hourly_tool_call_then_final_answer():

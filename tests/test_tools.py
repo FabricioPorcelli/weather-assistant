@@ -1,7 +1,7 @@
 """Tests de definiciones, validación y ejecución de herramientas."""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -25,6 +25,7 @@ from tests.helpers import (
     make_evaluation,
     make_forecast,
     make_forecast_range,
+    make_history,
 )
 
 
@@ -43,6 +44,7 @@ def test_tool_definitions_include_all_tools():
         "get_current_weather",
         "get_forecast",
         "get_hourly_forecast",
+        "get_history",
         "get_umbrella_advice",
         "get_clothing_advice",
         "get_watering_advice",
@@ -89,6 +91,81 @@ async def test_get_hourly_forecast_tool():
     assert len(result["hours"]) == 6
     assert result["hours"][0]["datetime"] == "2026-10-27T09:00:00"
     assert ("hourly", "Madrid", 6) in fake.calls
+
+
+async def test_get_history_tool():
+    start = DEFAULT_DAY - timedelta(days=2)
+    end = DEFAULT_DAY - timedelta(days=1)
+    history = make_history(
+        [
+            make_day(
+                day=start,
+                precipitation_mm=2.0,
+                temp_max_c=20.0,
+                temp_min_c=10.0,
+                wind_speed_kmh=15.0,
+            ),
+            make_day(
+                day=end,
+                precipitation_mm=0.0,
+                temp_max_c=24.0,
+                temp_min_c=14.0,
+                wind_speed_kmh=25.0,
+            ),
+        ]
+    )
+    fake = FakeWeatherApi(histories=[history])
+
+    result = await execute_tool(
+        "get_history",
+        _arguments(
+            location={"city": "Madrid"},
+            start_date=start.isoformat(),
+            end_date=end.isoformat(),
+        ),
+        fake,
+        reference_date=DEFAULT_DAY,
+    )
+
+    assert result["location"] == "Madrid, Spain"
+    assert result["range"]["start_label"] == "domingo 25"
+    assert result["range"]["end_label"] == "lunes 26"
+    assert result["days"][0]["date_label"] == "domingo 25"
+    assert result["summary"] == {
+        "days": 2,
+        "total_precipitation_mm": 2.0,
+        "rainy_days": 1,
+        "avg_temp_c": 17.0,
+        "avg_max_c": 22.0,
+        "avg_min_c": 12.0,
+        "max_wind_kmh": 25.0,
+    }
+    assert ("history", "Madrid", start, end) in fake.calls
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (DEFAULT_DAY, DEFAULT_DAY - timedelta(days=1)),
+        (DEFAULT_DAY, DEFAULT_DAY + timedelta(days=1)),
+        (DEFAULT_DAY - timedelta(days=31), DEFAULT_DAY),
+    ],
+)
+async def test_get_history_tool_rejects_invalid_ranges(start, end):
+    fake = FakeWeatherApi()
+    result = await execute_tool(
+        "get_history",
+        _arguments(
+            location={"city": "Madrid"},
+            start_date=start.isoformat(),
+            end_date=end.isoformat(),
+        ),
+        fake,
+        reference_date=DEFAULT_DAY,
+    )
+
+    assert "error" in result
+    assert fake.calls == []
 
 
 async def test_umbrella_tool_accepts_date_alias():

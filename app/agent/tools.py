@@ -54,6 +54,8 @@ LOCATION_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+MAX_HISTORY_DAYS = 31
+
 
 class CurrentWeatherArgs(BaseModel):
     """Argumentos de get_current_weather."""
@@ -83,6 +85,16 @@ class HourlyArgs(BaseModel):
         ge=1,
         le=MAX_HOURLY_HOURS,
     )
+
+
+class HistoryArgs(BaseModel):
+    """Argumentos de get_history."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    location: Location
+    start_date: date
+    end_date: date
 
 
 class AdviceArgs(BaseModel):
@@ -206,6 +218,23 @@ def _drop_low_confidence(
     )
 
 
+def _history_summary(days: list[Any]) -> dict[str, int | float]:
+    """Resume el histórico para evitar que el modelo haga aritmética."""
+    count = len(days)
+    return {
+        "days": count,
+        "total_precipitation_mm": round(
+            sum(day.precipitation_mm for day in days),
+            1,
+        ),
+        "rainy_days": sum(1 for day in days if day.precipitation_mm > 0),
+        "avg_temp_c": round(sum(day.temp_c for day in days) / count, 1),
+        "avg_max_c": round(sum(day.temp_max_c for day in days) / count, 1),
+        "avg_min_c": round(sum(day.temp_min_c for day in days) / count, 1),
+        "max_wind_kmh": round(max(day.wind_speed_kmh for day in days), 1),
+    }
+
+
 def _function(
     name: str,
     description: str,
@@ -279,6 +308,24 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 },
             },
             "required": ["location"],
+            "additionalProperties": False,
+        },
+    ),
+    _function(
+        "get_history",
+        (
+            "Devuelve el histórico diario de una ubicación entre dos fechas "
+            "pasadas, inclusive. Usalo para ayer, anteayer, la semana pasada "
+            "o el mes pasado. No hay detalle horario histórico."
+        ),
+        {
+            "type": "object",
+            "properties": {
+                "location": LOCATION_SCHEMA,
+                "start_date": _DATE_SCHEMA,
+                "end_date": _DATE_SCHEMA,
+            },
+            "required": ["location", "start_date", "end_date"],
             "additionalProperties": False,
         },
     ),
@@ -367,6 +414,7 @@ TOOL_ARG_MODELS: dict[str, type[BaseModel]] = {
     "get_current_weather": CurrentWeatherArgs,
     "get_forecast": ForecastArgs,
     "get_hourly_forecast": HourlyArgs,
+    "get_history": HistoryArgs,
     "get_umbrella_advice": AdviceArgs,
     "get_clothing_advice": AdviceArgs,
     "get_watering_advice": WateringArgs,
@@ -400,6 +448,21 @@ async def execute_tool(
             result = await client.get_forecast(args.location, days=args.days)
         elif name == "get_hourly_forecast":
             result = await client.get_hourly(args.location, hours=args.hours)
+        elif name == "get_history":
+            reference = reference_date or date.today()
+            if args.start_date > args.end_date:
+                raise ValueError("start_date no puede ser posterior a end_date")
+            if args.end_date > reference:
+                raise ValueError("el histórico solo admite fechas hasta hoy")
+            if (args.end_date - args.start_date).days + 1 > MAX_HISTORY_DAYS:
+                raise ValueError(
+                    f"el histórico admite hasta {MAX_HISTORY_DAYS} días por consulta"
+                )
+            result = await client.get_history(
+                args.location,
+                args.start_date,
+                args.end_date,
+            )
         elif name == "get_umbrella_advice":
             result = await build_advice(
                 AdviceKind.UMBRELLA,
@@ -444,5 +507,11 @@ async def execute_tool(
         return {"error": str(exc)}
 
     data = result.model_dump(mode="json")
+    if name == "get_history":
+        data["range"] = {
+            "start": args.start_date.isoformat(),
+            "end": args.end_date.isoformat(),
+        }
+        data["summary"] = _history_summary(result.days)
     _add_date_labels(data, reference_date=reference_date)
     return data
